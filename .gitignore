@@ -10,3 +10,6 @@ frontend/dist/
 .runtime/
 frontend/.next/
 submission/
+
+!docs/submission/
+!docs/submission/**

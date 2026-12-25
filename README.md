@@ -7,7 +7,9 @@ Orbit is a full-stack team/project management app with a FastAPI + PostgreSQL AP
 - Python 3.10+
 - PostgreSQL 14+
 - Node.js 18.17+
-- Bash, `setsid`, `ps`, `curl`, and `tail` (Linux or WSL)
+- npm
+- Bash, `setsid`, `ps`, `curl`, and `tail` when using the launcher on Linux or WSL
+- Docker Desktop is a convenient way to run PostgreSQL locally on Windows
 
 The Python dependencies are pinned in `requirements.txt`; the Next.js, React, and Recharts dependencies are pinned in `frontend/package.json`. The service scripts use Linux process groups and are intended to run in Linux or WSL, not native PowerShell.
 
@@ -37,6 +39,49 @@ The Python dependencies are pinned in `requirements.txt`; the Next.js, React, an
 `start.sh` loads `.env`, checks configuration, Python/Node dependencies, database connectivity and schema, and local port availability. It starts the FastAPI API on `127.0.0.1:8000` and Next.js on `127.0.0.1:3000`, then waits for `/health` and the frontend page to respond. The launcher returns while both services continue running. Open **http://localhost:3000**; API documentation is at **http://localhost:8000/docs**.
 
 The default CORS origin is `http://localhost:3000`, matching the browser URL. If you browse from another origin, set `FRONTEND_ORIGIN` to that exact origin in `.env`. `NEXT_PUBLIC_API_URL` controls the API URL used by the browser client and defaults to `http://localhost:8000`. The Next.js dev and start scripts bind to loopback only.
+
+### Windows PowerShell setup
+
+Run these commands from the project root. Start Docker Desktop first, then create a persistent local PostgreSQL container:
+
+```powershell
+docker run --name orbit-db `
+  -e POSTGRES_DB=orbit `
+  -e POSTGRES_USER=orbit_user `
+  -e POSTGRES_PASSWORD=replace-with-a-private-password `
+  -p 5432:5432 `
+  -v orbit_pgdata:/var/lib/postgresql/data `
+  -d postgres:16
+```
+
+Copy `.env.example` to `.env` and use the same database password in `DATABASE_URL`. Replace `JWT_SECRET` with a private value of at least 32 characters. Then initialize the database and install dependencies:
+
+```powershell
+Get-Content -Raw backend/schema.sql | docker exec -i orbit-db psql -U orbit_user -d orbit
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+npm --prefix frontend ci
+```
+
+Start the API in one PowerShell window. This loads the root `.env` into that window before launching Uvicorn:
+
+```powershell
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^([^#=]+)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+    }
+}
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Start the frontend from the project root in a second PowerShell window:
+
+```powershell
+npm --prefix frontend run dev
+```
+
+Open **http://localhost:3000**. The API health check is **http://localhost:8000/health** and Swagger is **http://localhost:8000/docs**. Keep both terminal windows open while using the app.
 
 Runtime PID files and service logs are kept under the ignored `.runtime/` directory. To stop only the services launched by this app:
 
@@ -91,5 +136,7 @@ export TEST_DATABASE_URL="postgresql://user:password@127.0.0.1:5432/orbit_test"
 export JWT_SECRET="test-only-secret-key-at-least-32-characters"
 python -m pytest backend/tests -q
 ```
+
+On Windows PowerShell, set `$env:TEST_DATABASE_URL` and `$env:JWT_SECRET` in the current window, then run `python -m pytest backend/tests -q`. The latest recorded run is in [submission test results](docs/submission/test-results.md). Screenshots and the demo video are in `docs/submission/`.
 
 The cases cover registration role restrictions, login, RBAC, IDOR across projects and tasks, manager project/task CRUD and detail edits, developer review permissions and assigned-task-only list/dashboard scopes, invalid input/date ranges, and unauthorized assignment changes. Tests use unique `@example.com` addresses so `EmailStr` performs normal validation; no email validation was relaxed. Use only a disposable test database.
